@@ -19,12 +19,25 @@
       </header>
 
       <section id="chat" aria-label="שאלות למדריך">
-        <p id="answer" class="answer" role="status">שלום! ספרו לי מה בא לכם לעשות, ואמצא לכם מקום.</p>
+        <div class="answer-box">
+          <p id="asked" class="asked"></p>
+          <p id="answer" class="answer" role="status">שלום! ספרו לי מה בא לכם לעשות, ואמצא לכם מקום.</p>
+        </div>
         <form id="ask-form" class="ask">
           <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
                  aria-label="שאלה למדריך" placeholder="לאן כדאי ללכת עם ילדים?">
+          <button id="mic-button" class="mic" type="button" data-state="idle" aria-label="לשאול בקול" title="לשאול בקול" aria-describedby="ai-note privacy-note">
+            <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+          </button>
           <button id="ask-button" class="button" type="submit">שאלו</button>
         </form>
+        <div id="voice-status" class="voice-status" hidden>
+          <span class="voice-sign" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span id="voice-status-text" role="status"></span>
+        </div>
+        <p id="ai-note" class="ai-note">אני סוכן AI, לא אדם. אפשר לדבר איתי חופשי, ואני עלול לטעות.</p>
+        <p id="privacy-note" class="privacy-note">הדיבור מומר לטקסט דרך הדפדפן, והשאלה נשלחת ל-Gemini של Google. לא כדאי לומר פרטים אישיים.</p>
       </section>
 
       <section id="chat-missing" class="notice" hidden>

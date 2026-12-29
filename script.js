@@ -92,6 +92,7 @@ function setKeyError(kind, message) {
 }
 
 function openWelcome(focusKind = 'map', errors = {}) {
+  stopVoice();
   if ($('welcome').hidden) {
     for (const kind of ['map', 'chat']) {
       $('key-' + kind).value = savedKeys[kind];
@@ -349,7 +350,7 @@ const BACKUP_MODEL = 'gemini-3.5-flash-lite';
 const isBusy = (status) => status === 503 || status === 429;
 
 const INSTRUCTIONS = [
-  'אתה מדריך טיולים ידידותי בתל אביב. ענה על השאלה האחרונה, והתחשב בכל השיחה עד עכשיו.',
+  'אתה סוכן AI שמשמש מדריך טיולים ידידותי בתל אביב. אתה לא אדם, ואסור לך לטעון או לרמוז שאתה אדם. ענה על השאלה האחרונה, והתחשב בכל השיחה עד עכשיו.',
   'בחר תמיד מקום אחד בלבד מהרשימה הבאה, המתאים ביותר לשאלה:',
   JSON.stringify(PLACES.map((place) => ({
     placeId: place.id, name: place.name, english: place.english,
@@ -357,10 +358,19 @@ const INSTRUCTIONS = [
   }))),
   'החזר אך ורק JSON, בלי שום טקסט לפניו או אחריו, במבנה הזה:',
   '{"placeId": "המזהה מהרשימה", "answer": "תשובה קצרה בעברית, משפט או שניים"}',
+  'רק אם שואלים מי או מה אתה, למשל אם אתה בן אדם, ענה שאתה סוכן AI ולא אדם, והחזר placeId עם הערך null.',
   'אין לך מידע חי על מזג אוויר, שעות פתיחה או מחירים, אז אל תמציא אותם.'
 ].join('\n');
 
 let conversation = [];
+
+// על השאלה "אתה בן אדם?" עונה הקוד עצמו, כדי שהתשובה תהיה תמיד נכונה
+const IDENTITY_ANSWER = 'אני סוכן AI, לא אדם. אני מכיר את תל אביב, ואשמח להמליץ לכם לאן ללכת.';
+const IDENTITY_QUESTION = new RegExp(
+  '^(?:(?:היי|הי|שלום|תגיד|תגידי|אז|רגע|סליחה)[\\s,]+)*(?:האם\\s+)?' +
+  '(?:אתה|את|זה|אני מדבר עם|אני מדברת עם)\\s+(?:(?:באמת|בכלל|בעצם)\\s+)?' +
+  '(?:בן[\\s-]?אדם|בת[\\s-]?אדם|אדם|אנושי|אנושית|אמיתי|אמיתית|רובוט|בוט|מחשב|מכונה|סוכן ai|ai|בינה מלאכותית)' +
+  '(?:\\s+(?:אמיתי|אמיתית|או\\s.*))?[\\s?!.]*$', 'i');
 
 // שגיאה שההודעה שלה מיועדת להצגה על המסך
 class GuideError extends Error {
@@ -370,14 +380,17 @@ class GuideError extends Error {
   }
 }
 
-async function callGemini(model, contents) {
-  const controller = new AbortController();
+function callGemini(model, contents) {
+  return postToGemini(model, { systemInstruction: { parts: [{ text: INSTRUCTIONS }] }, contents });
+}
+
+async function postToGemini(model, payload, controller = new AbortController()) {
   const timer = setTimeout(() => controller.abort(), 60000);
   try {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': savedKeys.chat },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: INSTRUCTIONS }] }, contents }),
+      body: JSON.stringify(payload),
       signal: controller.signal
     });
     return { status: response.status, ok: response.ok, body: await response.text() };
@@ -396,7 +409,7 @@ function extractReply(text) {
     for (let end = text.lastIndexOf('}'); end > start; end = text.lastIndexOf('}', end - 1)) {
       try {
         const data = JSON.parse(text.slice(start, end + 1));
-        if (findPlace(data.placeId) && typeof data.answer === 'string' && data.answer.trim()) {
+        if ((data.placeId === null || findPlace(data.placeId)) && typeof data.answer === 'string' && data.answer.trim()) {
           return { placeId: data.placeId, answer: data.answer.trim() };
         }
       } catch { /* ממשיכים לחפש */ }
@@ -407,6 +420,11 @@ function extractReply(text) {
 
 async function askGuide(question) {
   const contents = [...conversation, { role: 'user', parts: [{ text: question }] }];
+  if (IDENTITY_QUESTION.test(question)) {
+    const reply = { placeId: null, answer: IDENTITY_ANSWER };
+    remember(contents, reply);
+    return reply;
+  }
   let result = await callGemini(MODEL, contents);
   if (isBusy(result.status)) result = await callGemini(BACKUP_MODEL, contents);
 
@@ -430,17 +448,21 @@ async function askGuide(question) {
   const reply = extractReply(text);
   if (!reply) throw new GuideError('המדריך לא הצליח לבחור מקום מהרשימה. נסו לשאול במילים אחרות.');
 
-  conversation = [...contents, { role: 'model', parts: [{ text: JSON.stringify(reply) }] }].slice(-20);
+  remember(contents, reply);
   return reply;
+}
+
+function remember(contents, reply) {
+  conversation = [...contents, { role: 'model', parts: [{ text: JSON.stringify(reply) }] }].slice(-20);
 }
 
 function showAnswer(text, isError = false) {
   $('answer').textContent = text;
   $('answer').classList.toggle('is-error', isError);
-  $('answer').scrollTop = 0;
+  $('answer').parentElement.scrollTop = 0;
 }
 
-$('ask-form').addEventListener('submit', async (event) => {
+$('ask-form').addEventListener('submit', (event) => {
   event.preventDefault();
   if ($('ask-button').disabled) return;
   const question = $('question').value.trim();
@@ -449,14 +471,28 @@ $('ask-form').addEventListener('submit', async (event) => {
     $('question').focus();
     return;
   }
+  sendQuestion(question, false);
+});
 
+// על שאלה שנשאלה בקול עונים גם בקול
+async function sendQuestion(question, byVoice) {
+  stopVoice();
   $('ask-button').disabled = true;
-  showAnswer('המדריך חושב…');
+  $('asked').textContent = byVoice ? `שאלתם: ${question}` : '';
+  if (byVoice) {
+    showAnswer('');
+    setVoiceState('thinking');
+  } else {
+    updateMicAvailability();
+    showAnswer('המדריך חושב…');
+  }
+  let spokenAnswer = '';
   try {
     const reply = await askGuide(question);
     if ($('question').value.trim() === question) $('question').value = '';
     showAnswer(reply.answer);
-    selectPlace(reply.placeId);
+    if (reply.placeId) selectPlace(reply.placeId);
+    if (byVoice) spokenAnswer = reply.answer;
   } catch (error) {
     if (!(error instanceof GuideError)) console.error(error);
     showAnswer(error instanceof GuideError ? error.message : 'משהו השתבש. נסו שוב.', true);
@@ -465,8 +501,370 @@ $('ask-form').addEventListener('submit', async (event) => {
     }
   } finally {
     $('ask-button').disabled = false;
+    setVoiceState('idle');
   }
+  if (spokenAnswer) speakAnswer(spokenAnswer);
+}
+
+/* ---------- שיחה בקול ---------- */
+
+const VOICE_MODEL = 'gemini-3.8-flash-tts';
+const NO_VOICE = 'אין קול כרגע';
+
+// משפט הפתיחה קבוע, ונאמר פעם אחת בשיחה: מפתיחת העמוד ועד שמרעננים אותו
+const GREETING = 'היי, אני סוכן AI שמכיר את תל אביב. ספרו לי מה בא לכם, ואמליץ לאן ללכת.';
+const GREETING_STORAGE = 'tlv-guide-greeting-voice';
+let greeted = false;
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// לכל מצב: מה כתוב על המסך, ומה הכפתור עושה בלחיצה
+const VOICE_STATES = {
+  idle: { text: '', button: 'לשאול בקול' },
+  greetingSoon: { text: 'המדריך מכין את הפתיחה… לחיצה על הכפתור מדלגת', button: 'לדלג על הפתיחה ולדבר' },
+  greeting: { text: 'המדריך מציג את עצמו. לחיצה על הכפתור מדלגת', button: 'לדלג על הפתיחה ולדבר' },
+  starting: { text: 'מפעיל את המיקרופון…', button: 'ביטול ההקשבה' },
+  listening: { text: 'מקשיב לכם, דברו עכשיו', button: 'סיימתי לדבר' },
+  thinking: { text: 'המדריך חושב…', button: 'המדריך חושב' },
+  preparing: { text: 'המדריך מכין את הקול…', button: 'ביטול הקול' },
+  speaking: { text: 'המדריך מדבר. לחיצה על הכפתור תעצור אותו', button: 'להפסיק לדבר' }
+};
+
+let voiceState = 'idle';
+let voiceTurn = 0;            // משתנה בכל עצירה, כדי שפעולה ישנה לא תמשיך ברקע
+let stopCurrentVoice = null;  // עוצר את ההקשבה או את הדיבור שפועלים עכשיו
+let audioContext = null;
+
+function setVoiceState(state, note = '') {
+  voiceState = state;
+  const { text, button } = VOICE_STATES[state];
+  $('voice-status').hidden = !text && !note;
+  $('voice-status').dataset.state = note ? 'note' : state;
+  $('voice-status-text').textContent = note || text;
+  $('mic-button').dataset.state = state;
+  $('mic-button').setAttribute('aria-label', button);
+  $('mic-button').title = button;
+  updateMicAvailability();
+}
+
+function updateMicAvailability() {
+  const waiting = $('ask-button').disabled;
+  $('mic-button').setAttribute('aria-disabled', String(waiting));
+}
+
+function stopVoice(note = '') {
+  voiceTurn += 1;
+  const stop = stopCurrentVoice;
+  stopCurrentVoice = null;
+  if (stop) stop();
+  setVoiceState('idle', note);
+}
+
+$('mic-button').addEventListener('click', () => {
+  if ($('ask-button').disabled) return;
+  unlockSound();
+  if (voiceState === 'listening') finishListening();
+  else if (voiceState === 'greetingSoon' || voiceState === 'greeting') startListening();
+  else if (voiceState === 'idle' && (greeted || !Recognition)) startListening();
+  else if (voiceState === 'idle') greet();
+  else stopVoice();
 });
+
+// הקלדה באמצע הפתיחה או ההקשבה: מפסיקים ולא דורסים את מה שנכתב
+$('question').addEventListener('input', () => {
+  if (['greetingSoon', 'greeting', 'starting', 'listening'].includes(voiceState)) stopVoice();
+});
+window.addEventListener('pagehide', () => stopVoice());
+
+/* הקשבה */
+
+let finishListening = () => {};
+
+function microphoneError(code) {
+  if (code === 'not-allowed' || code === 'service-not-allowed') {
+    return window.isSecureContext
+      ? 'המיקרופון חסום. אפשרו אותו בהגדרות האתר שליד הכתובת למעלה, או כתבו את השאלה.'
+      : 'המיקרופון עובד רק בכתובת שמתחילה ב-https. בינתיים אפשר לכתוב את השאלה.';
+  }
+  if (code === 'audio-capture') return 'לא נמצא מיקרופון. חברו מיקרופון, או כתבו את השאלה.';
+  if (code === 'network') return 'אין חיבור לשירות ההקשבה. בדקו את האינטרנט, או כתבו את השאלה.';
+  if (code === 'no-speech') return 'לא שמעתי כלום. לחצו על המיקרופון ונסו שוב.';
+  if (code === 'language-not-supported') return 'הדפדפן הזה לא מבין דיבור בעברית. אפשר לכתוב את השאלה.';
+  return 'ההקשבה לא הצליחה. נסו שוב, או כתבו את השאלה.';
+}
+
+// afterGreeting: המיקרופון נפתח לבד אחרי הפתיחה, ולא ישר מתוך לחיצה
+function startListening(afterGreeting = false) {
+  if (!Recognition) {
+    setVoiceState('idle', 'הדפדפן הזה לא תומך בשאלות בקול. אפשר לכתוב את השאלה, או לפתוח את העמוד בכרום.');
+    return;
+  }
+  stopVoice();
+
+  const turn = voiceTurn;
+  const recognition = new Recognition();
+  let heard = '';
+  let done = false;
+  let timer = 0;
+
+  recognition.lang = 'he-IL';
+  recognition.interimResults = true;
+  recognition.continuous = false;
+
+  const finish = (note = '') => {
+    if (done || turn !== voiceTurn) return;
+    done = true;
+    clearTimeout(timer);
+    stopCurrentVoice = null;
+    try { recognition.abort(); } catch { /* כבר נעצר */ }
+    const question = heard.trim();
+    if (note || !question) stopVoice(note || microphoneError('no-speech'));
+    else sendQuestion(question, true);
+  };
+  finishListening = () => {
+    try { recognition.stop(); } catch { /* כבר נעצר */ }
+    clearTimeout(timer);
+    timer = setTimeout(finish, 2000); // אם הדפדפן לא מודיע שסיים
+  };
+
+  recognition.onstart = () => {
+    if (done || turn !== voiceTurn) return;
+    setVoiceState('listening');
+    timer = setTimeout(finishListening, 30000);
+  };
+  recognition.onresult = (event) => {
+    if (done || turn !== voiceTurn) return;
+    heard = Array.from(event.results, (result) => result[0].transcript).join(' ').slice(0, 500);
+    $('question').value = heard;
+    $('question').scrollLeft = -$('question').scrollWidth; // רואים את סוף המשפט
+  };
+  recognition.onerror = async (event) => {
+    if (done || turn !== voiceTurn) return;
+    recognition.onend = null; // השגיאה כבר מסיימת את ההקשבה
+    // יש דפדפנים שפותחים מיקרופון רק מתוך לחיצה. זה לא מיקרופון חסום
+    if (afterGreeting && event.error === 'not-allowed' && window.isSecureContext && !(await isMicrophoneBlocked())) {
+      finish('לחצו שוב על המיקרופון כדי לדבר.');
+      return;
+    }
+    finish(event.error === 'no-speech' && heard ? '' : microphoneError(event.error));
+  };
+  recognition.onend = () => finish();
+
+  stopCurrentVoice = () => {
+    done = true;
+    clearTimeout(timer);
+    try { recognition.abort(); } catch { /* כבר נעצר */ }
+  };
+  setVoiceState('starting');
+  try {
+    recognition.start();
+  } catch {
+    finish(microphoneError('failed'));
+  }
+}
+
+async function isMicrophoneBlocked() {
+  try {
+    return (await navigator.permissions.query({ name: 'microphone' })).state === 'denied';
+  } catch {
+    return false;
+  }
+}
+
+/* משפט הפתיחה */
+
+async function greet() {
+  stopVoice();
+  const turn = voiceTurn;
+  const isCurrent = () => turn === voiceTurn;
+  setVoiceState('greetingSoon');
+  if (await isMicrophoneBlocked()) {
+    if (isCurrent()) startListening(); // תופיע הודעה שהמיקרופון חסום
+    return;
+  }
+  if (!isCurrent()) return;
+
+  greeted = true;
+  $('asked').textContent = '';
+  showAnswer(GREETING);
+  try {
+    const voice = await findHebrewVoice();
+    if (!isCurrent()) return;
+    if (voice) {
+      await speakWithBrowser(GREETING, voice, isCurrent, 'greeting');
+    } else {
+      const tooLong = new Promise((resolve, reject) => {
+        setTimeout(() => reject(new Error('הכנת הפתיחה נמשכה יותר מדי זמן')), 15000);
+      });
+      await playAudio(await Promise.race([getGreetingAudio(), tooLong]), isCurrent, 'greeting');
+    }
+  } catch (error) {
+    console.warn(error); // הפתיחה כתובה על המסך, והשיחה ממשיכה
+    if (error.name === 'EncodingError') forgetGreetingAudio();
+  }
+  if (isCurrent()) startListening(true);
+}
+
+// יוצרים את הקול פעם אחת ושומרים בדפדפן. גם אם מדלגים, ההכנה מסתיימת ונשמרת
+async function getGreetingAudio() {
+  const prefix = GREETING + '\n';
+  try {
+    const saved = localStorage.getItem(GREETING_STORAGE);
+    if (saved && saved.startsWith(prefix)) return saved.slice(prefix.length);
+  } catch { /* אין גישה לשמירה */ }
+  const data = await requestVoice(GREETING);
+  try {
+    localStorage.setItem(GREETING_STORAGE, prefix + data);
+  } catch { /* אין מקום לשמור, הפתיחה בכל זאת תושמע */ }
+  return data;
+}
+
+function forgetGreetingAudio() {
+  try { localStorage.removeItem(GREETING_STORAGE); } catch { /* אין גישה לשמירה */ }
+}
+
+/* דיבור */
+
+// טלפונים מרשים להשמיע קול רק אם הוא הופעל מתוך לחיצה
+function unlockSound() {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!audioContext) audioContext = new AudioContextClass();
+    audioContext.resume().catch(() => {});
+  } catch { /* אין תמיכה, נגלה את זה כשננסה לנגן */ }
+  if (window.speechSynthesis) {
+    const silent = new SpeechSynthesisUtterance('');
+    silent.volume = 0;
+    speechSynthesis.speak(silent);
+  }
+}
+
+// רשימת הקולות מגיעה לפעמים באיחור, לכן מחכים לה קצת
+function loadVoices() {
+  if (!window.speechSynthesis) return Promise.resolve([]);
+  const voices = speechSynthesis.getVoices();
+  if (voices.length) return Promise.resolve(voices);
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      speechSynthesis.removeEventListener?.('voiceschanged', finish);
+      resolve(speechSynthesis.getVoices());
+    };
+    const timer = setTimeout(finish, 2000);
+    speechSynthesis.addEventListener?.('voiceschanged', finish);
+  });
+}
+const voicesReady = loadVoices(); // מחכים פעם אחת, מרגע שהעמוד נפתח
+
+async function findHebrewVoice() {
+  await voicesReady;
+  const voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  return voices.find(({ lang }) => /^(he|iw)([-_]|$)/i.test(lang));
+}
+
+async function speakAnswer(text) {
+  stopVoice();
+  const turn = voiceTurn;
+  const isCurrent = () => turn === voiceTurn;
+  setVoiceState('preparing');
+  try {
+    const voice = await findHebrewVoice();
+    if (!isCurrent()) return;
+    const spoken = text.replace(/[*_#<>]/g, ' ');
+    if (voice) await speakWithBrowser(spoken, voice, isCurrent);
+    else {
+      const controller = new AbortController();
+      stopCurrentVoice = () => controller.abort();
+      const audio = await requestVoice(spoken, controller);
+      if (isCurrent()) await playAudio(audio, isCurrent);
+    }
+    if (isCurrent()) stopVoice();
+  } catch (error) {
+    if (!isCurrent()) return;
+    console.warn(error);
+    stopVoice(NO_VOICE);
+  }
+}
+
+function speakWithBrowser(text, voice, isCurrent, state = 'speaking') {
+  return new Promise((resolve, reject) => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    let timer = setTimeout(() => reject(new Error('הקול לא התחיל')), 8000);
+    utterance.onstart = () => {
+      clearTimeout(timer);
+      if (!isCurrent()) return;
+      timer = setTimeout(resolve, 10000 + text.length * 200); // אם הדפדפן לא מודיע שסיים
+      setVoiceState(state);
+    };
+    utterance.onend = () => { clearTimeout(timer); resolve(); };
+    utterance.onerror = (event) => { clearTimeout(timer); reject(new Error(event.error)); };
+    stopCurrentVoice = () => { clearTimeout(timer); speechSynthesis.cancel(); resolve(); };
+    speechSynthesis.speak(utterance);
+  });
+}
+
+// בקשה אחת בלבד לכל תשובה, בלי ניסיון חוזר
+async function requestVoice(text, controller) {
+  if (!audioContext) throw new Error('הדפדפן לא יודע לנגן קול');
+  const result = await postToGemini(VOICE_MODEL, {
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { voice: 'Kore' } }
+    }
+  }, controller);
+  if (!result.ok) throw new Error(`הקול נדחה (${result.status})`);
+
+  const parts = JSON.parse(result.body).candidates[0].content.parts;
+  return parts.find((part) => part.inlineData).inlineData.data;
+}
+
+async function playAudio(data, isCurrent, state = 'speaking') {
+  if (!isCurrent()) return;
+  const audio = await audioContext.decodeAudioData(toWav(data));
+  if (audioContext.state !== 'running') {
+    await Promise.race([audioContext.resume(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+  }
+  if (!isCurrent()) return;
+  if (audioContext.state !== 'running') throw new Error('הדפדפן חסם את הקול');
+
+  await new Promise((resolve) => {
+    const source = audioContext.createBufferSource();
+    source.buffer = audio;
+    source.connect(audioContext.destination);
+    source.onended = resolve;
+    stopCurrentVoice = () => { source.stop(); resolve(); };
+    source.start();
+    setVoiceState(state);
+  });
+}
+
+// מפענח את הקול, ואם הוא הגיע בלי כותרת WAV מוסיף אותה: 24000 הרץ, מונו, 16 ביט
+function toWav(base64) {
+  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+  if (String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF') return bytes.buffer;
+
+  const rate = 24000;
+  const wav = new Uint8Array(44 + bytes.length);
+  const view = new DataView(wav.buffer);
+  const write = (offset, text) => [...text].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+  write(0, 'RIFF');
+  view.setUint32(4, 36 + bytes.length, true);
+  write(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);        // PCM
+  view.setUint16(22, 1, true);        // מונו
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true); // בתים לשנייה
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);       // ביטים לדגימה
+  write(36, 'data');
+  view.setUint32(40, bytes.length, true);
+  wav.set(bytes, 44);
+  return wav.buffer;
+}
 
 /* ---------- התחלה ---------- */
 
