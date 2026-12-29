@@ -22,6 +22,7 @@
         <div class="answer-box">
           <p id="asked" class="asked"></p>
           <p id="answer" class="answer" role="status">שלום! ספרו לי מה בא לכם לעשות, ואמצא לכם מקום.</p>
+          <a id="answer-maps-link" class="button secondary maps-link" target="_blank" rel="noopener" hidden>חיפוש ב-Google Maps</a>
         </div>
         <form id="ask-form" class="ask">
           <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
@@ -52,7 +53,19 @@
         <button type="button" data-filter="culture" aria-pressed="false">תרבות</button>
       </div>
 
-      <ul id="places" class="places" aria-label="רשימת המקומות"></ul>
+      <p id="search-count" class="search-count"></p>
+
+      <div id="lists" class="lists">
+        <section id="results" class="results" aria-labelledby="results-title" hidden>
+          <div class="results-head">
+            <h2 id="results-title">תוצאות מ-Google Maps</h2>
+            <button id="clear-results" class="link-button" type="button">ניקוי</button>
+          </div>
+          <ul id="results-list" class="places"></ul>
+          <h2 class="our-title">הרשימה שלנו</h2>
+        </section>
+        <ul id="places" class="places" aria-label="רשימת המקומות"></ul>
+      </div>
 
       <footer>
         <button class="link-button" type="button" data-open-welcome>החלפת מפתחות</button>
@@ -61,6 +74,13 @@
 
     <section class="map-area" aria-label="מפת תל אביב">
       <div id="map" class="map"></div>
+      <div id="area-box" class="area-box" hidden>
+        <div id="area-note" class="area-note" hidden>
+          <p id="area-note-text" role="status"></p>
+          <a id="area-maps-link" class="button secondary maps-link" target="_blank" rel="noopener" hidden>חיפוש ב-Google Maps</a>
+        </div>
+        <button id="area-button" class="area-button" type="button">חיפוש באזור הזה</button>
+      </div>
       <div id="map-message" class="map-message">
         <div class="notice">
           <p id="map-message-text">המפה נטענת…</p>
