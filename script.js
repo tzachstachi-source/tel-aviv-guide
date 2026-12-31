@@ -1,4 +1,5 @@
 import { PLACES, CATEGORIES, findPlace, stayMinutes, walkMinutes, routeMinutes, quickPlan, swapStop, reasonFor, priceText } from './lib/planner.js';
+import { WEATHER_URL, readWeather } from './lib/weather.js';
 
 const $ = (id) => document.getElementById(id);
 const DEMO = document.documentElement.hasAttribute('data-demo'); // בדוגמה אין שרת
@@ -10,10 +11,20 @@ let previous = null;
 let turn = 0;
 const EXAMPLE = $('question').placeholder;
 
-/* ---------- הנוף: השמיים לפי השעה בתל אביב ---------- */
+/* ---------- הנוף: השמיים לפי השמש בתל אביב ---------- */
 
-const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jerusalem' }).format());
-const sky = hour < 5 || hour >= 19 ? 'night' : hour < 8 ? 'dawn' : hour >= 16 ? 'sunset' : 'day';
+// גובה השמש במעלות, בחישוב מקורב. ככה חורף וקיץ נראים נכון
+function sunHeight(date) {
+  const turn = Math.PI / 180;
+  const day = (date - Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000;
+  const tilt = -23.44 * Math.cos(2 * Math.PI * (day + 10) / 365.25) * turn;
+  const angle = ((date.getUTCHours() + date.getUTCMinutes() / 60) * 15 + 34.77 - 180) * turn;
+  return Math.asin(Math.sin(32.07 * turn) * Math.sin(tilt) + Math.cos(32.07 * turn) * Math.cos(tilt) * Math.cos(angle)) / turn;
+}
+const now = new Date();
+const height = sunHeight(now);
+const rising = sunHeight(new Date(now.getTime() + 600000)) > height;
+const sky = height < -6 ? 'night' : height > 9 ? 'day' : rising ? 'dawn' : 'sunset';
 $('poster').dataset.sky = sky;
 
 function drawScene() {
@@ -231,9 +242,53 @@ if (Recognition && !DEMO) {
   };
 }
 
+/* ---------- מזג אוויר ---------- */
+
+const DROPS = '<path class="drop" d="M16 41v5" stroke="#2f8fd0" stroke-width="3.5" stroke-linecap="round"/><path class="drop" d="M25 41v5" stroke="#2f8fd0" stroke-width="3.5" stroke-linecap="round"/><path class="drop" d="M34 41v5" stroke="#2f8fd0" stroke-width="3.5" stroke-linecap="round"/>';
+function weatherIcon(kind, night) {
+  const cloud = (color) => `<path class="drift" d="M14 39a8.5 8.5 0 0 1 0-17 11.5 11.5 0 0 1 22-1 9 9 0 0 1 0 18z" fill="${color}"/>`;
+  const sun = `<circle class="glow" cx="24" cy="24" r="20" fill="#fff"/><g class="rays"><path d="M24 3v5M24 40v5M3 24h5M40 24h5M9 9l3.5 3.5M35.5 35.5l3.5 3.5M39 9l-3.5 3.5M12.5 35.5L9 39" stroke="#f08a00" stroke-width="3.5" stroke-linecap="round"/></g><circle cx="24" cy="24" r="11" fill="#ff9f1a"/><circle cx="21" cy="21" r="5" fill="#ffd05c"/>`;
+  const moon = '<circle class="glow" cx="24" cy="24" r="20" fill="#8f7fe0"/><path d="M29 7a17 17 0 1 0 12 25A15 15 0 0 1 29 7z" fill="#ffe08a"/><path d="M38 9l1.3 3 3 1.3-3 1.3-1.3 3-1.3-3-3-1.3 3-1.3z" fill="#fff"/>';
+  const drops = night ? DROPS.replaceAll('#2f8fd0', '#9fd4ff') : DROPS;
+  const light = night ? moon : sun;
+  const art = {
+    sun: light,
+    partly: `<g transform="translate(13 -3) scale(.75)">${light}</g>${cloud('#fff')}`,
+    cloud: `<g transform="translate(18 1) scale(.55)">${light}</g>${cloud(night ? '#c9d3ef' : '#8fa8cc')}`,
+    rain: `<g transform="translate(0 -6)">${cloud(night ? '#c9d3ef' : '#6f93bf')}</g>${drops}`,
+    storm: `<g transform="translate(0 -6)">${cloud('#c9d3ef')}</g><path d="M27 28l-8 10h6l-3 9 10-12h-6l4-7z" fill="#ffd05c"/>`
+  }[kind];
+  return `<svg viewBox="0 0 48 48" aria-hidden="true">${art}</svg>`;
+}
+
+// תגית קטנה. אם אין תחזית, היא פשוט לא מופיעה
+async function loadWeather() {
+  try {
+    const response = await fetch(WEATHER_URL, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('weather failed');
+    const now = readWeather(await response.json());
+    const badge = $('weather');
+    badge.className = `${now.icon}${now.night ? ' night' : ''}`;
+    badge.innerHTML = weatherIcon(now.icon, now.night);
+    const words = node('div', '', '');
+    const top = node('div', 'sky', '');
+    top.append(node('strong', '', `${now.temp}°`), now.text);
+    words.append(top, node('div', 'tip', now.tip));
+    badge.append(words);
+    badge.hidden = false;
+  } catch { /* האתר עובד גם בלי התגית */ }
+}
+
 /* ---------- התחלה ---------- */
 
 drawScene();
+// הציור מופיע מיד. התלת ממד נטען אחריו ומחליף אותו, ואם הוא לא נתמך הציור נשאר
+if (!navigator.connection?.saveData) {
+  import('./scene3d.js').then(({ startScene }) => {
+    startScene($('poster'), $('scene3d'), sky);
+    $('poster').classList.add('is-3d');
+  }).catch((error) => console.warn('3D is off:', error.message));
+}
 const shared = [...new Set((location.hash.match(/^#r=([\w,-]+)$/)?.[1] || '').split(','))].map(findPlace).filter(Boolean).slice(0, 4);
 if (shared.length > 1) {
   stops = shared;
@@ -244,3 +299,4 @@ if (shared.length > 1) {
   render(`מסלול לדוגמה: ${question}.`);
 }
 document.fonts?.ready.then(drawMap);
+loadWeather();
