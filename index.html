@@ -1,122 +1,62 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#14305c">
-  <title>מדריך טיולים חכם לתל אביב</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='15' rx='4' fill='%23ffca3a'/%3E%3Cpath d='M14 20h4v9h-4z' fill='%2314305c'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<title>יום בתל אביב</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="מספרים מה בא לכם, ומקבלים מסלול הליכה מוכן בתל אביב.">
+<meta property="og:title" content="יום בתל אביב">
+<meta property="og:description" content="מספרים מה בא לכם, ומקבלים מסלול הליכה מוכן.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Karantina:wght@700&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-
-  <!-- העמוד הראשי -->
-  <div id="app" class="app">
-    <main class="panel">
-      <header>
-        <h1>מדריך טיולים חכם לתל אביב</h1>
-        <p class="intro">בחרו מקום או שאלו את המדריך, והמפה תגיע אליו.</p>
-      </header>
-
-      <section id="chat" aria-label="שאלות למדריך">
-        <div class="answer-box">
-          <p id="asked" class="asked"></p>
-          <p id="answer" class="answer" role="status">שלום! ספרו לי מה בא לכם לעשות, ואמצא לכם מקום.</p>
-        </div>
-        <form id="ask-form" class="ask">
-          <input id="question" type="text" maxlength="500" autocomplete="off" enterkeyhint="send"
-                 aria-label="שאלה למדריך" placeholder="לאן כדאי ללכת עם ילדים?">
-          <button id="mic-button" class="mic" type="button" data-state="idle" aria-label="לשאול בקול" title="לשאול בקול" aria-describedby="ai-note privacy-note">
-            <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
-          </button>
-          <button id="ask-button" class="button" type="submit">שאלו</button>
-        </form>
-        <div id="voice-status" class="voice-status" hidden>
-          <span class="voice-sign" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span id="voice-status-text" role="status"></span>
-        </div>
-        <p id="ai-note" class="ai-note">אני סוכן AI, לא אדם. אפשר לדבר איתי חופשי, ואני עלול לטעות.</p>
-        <p id="privacy-note" class="privacy-note">הדיבור מומר לטקסט דרך הדפדפן, והשאלה נשלחת ל-Gemini של Google. לא כדאי לומר פרטים אישיים.</p>
-      </section>
-
-      <section id="chat-missing" class="notice" hidden>
-        <p>חסר המפתח לצ'אט, ולכן אי אפשר לשאול את המדריך. המפה והרשימה עובדות כרגיל.</p>
-        <button class="button" type="button" data-open-welcome="chat">הוספת מפתח לצ'אט</button>
-      </section>
-
-      <div id="filters" class="filters" role="group" aria-label="סינון מקומות">
-        <button type="button" data-filter="all" aria-pressed="true">הכול</button>
-        <button type="button" data-filter="food" aria-pressed="false">אוכל</button>
-        <button type="button" data-filter="beach" aria-pressed="false">חופים</button>
-        <button type="button" data-filter="culture" aria-pressed="false">תרבות</button>
-      </div>
-
-      <ul id="places" class="places" aria-label="רשימת המקומות"></ul>
-
-      <footer>
-        <button class="link-button" type="button" data-open-welcome>החלפת מפתחות</button>
-      </footer>
-    </main>
-
-    <section class="map-area" aria-label="מפת תל אביב">
-      <div id="map" class="map"></div>
-      <div id="map-message" class="map-message">
-        <div class="notice">
-          <p id="map-message-text">המפה נטענת…</p>
-          <button id="map-key-button" class="button" type="button" data-open-welcome="map" hidden>הוספת מפתח למפה</button>
-          <button id="map-retry-button" class="button" type="button" hidden>לנסות שוב</button>
-        </div>
-      </div>
-    </section>
-  </div>
-
-  <!-- מסך הפתיחה -->
-  <div id="welcome" class="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" hidden>
-    <svg class="skyline" viewBox="0 0 1200 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-      <circle cx="235" cy="150" r="62" fill="#ffca3a"/>
-      <g fill="#fff">
-        <path d="M430 110h150v150H430zM600 70h110v190H600zM730 135h170a45 45 0 0 1 45 45v80H730zM965 95h120v165H965zM1105 150h95v110h-95z"/>
-      </g>
-      <g fill="#14305c" opacity=".8">
-        <path d="M446 130h100v10H446zM446 160h100v10H446zM446 190h100v10H446zM446 220h100v10H446z"/>
-        <path d="M620 90h12v130h-12zM648 92h46v10h-46zM648 122h46v10h-46zM648 152h46v10h-46zM648 182h46v10h-46zM648 212h46v10h-46z"/>
-        <path d="M748 160h165v10H748zM748 190h180v10H748zM748 220h180v10H748z"/>
-        <path d="M983 115h84v10h-84zM983 145h84v10h-84zM983 175h84v10h-84zM983 205h84v10h-84zM1120 172h80v10h-80zM1120 202h80v10h-80z"/>
-      </g>
-      <path d="M0 212h400l60 48H0z" fill="#0b7f86"/>
-      <path d="M0 256h1200v44H0z" fill="#f1d9a7"/>
-    </svg>
-
-    <form id="welcome-form" class="welcome-card" novalidate>
-      <h1 id="welcome-title">ברוכים הבאים</h1>
-      <p class="welcome-lead">מדביקים שני מפתחות ומתחילים</p>
-
-      <div class="field">
-        <label for="key-map">מפתח למפה</label>
-        <div class="field-row">
-          <input id="key-map" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="error-map">
-          <a class="button secondary" href="https://developers.google.com/maps/demo-key" target="_blank" rel="noopener" aria-label="להביא מפתח למפה, נפתח בלשונית חדשה">להביא מפתח</a>
-        </div>
-        <p id="error-map" class="error" role="alert"></p>
-      </div>
-
-      <div class="field">
-        <label for="key-chat">מפתח לצ'אט</label>
-        <div class="field-row">
-          <input id="key-chat" type="text" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="error-chat">
-          <a class="button secondary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" aria-label="להביא מפתח לצ'אט, נפתח בלשונית חדשה">להביא מפתח</a>
-        </div>
-        <p id="error-chat" class="error" role="alert"></p>
-      </div>
-
-      <p id="error-general" class="error" role="alert"></p>
-      <button class="button start" type="submit">מתחילים</button>
-      <button id="welcome-back" class="link-button" type="button" hidden>חזרה למדריך בלי לשנות</button>
+<header id="poster" data-sky="day">
+  <svg id="scene" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+  <canvas id="scene3d" aria-hidden="true"></canvas>
+  <div id="weather" role="group" aria-label="מזג האוויר עכשיו בתל אביב" hidden></div>
+  <div class="ask">
+    <h1>מה בא לכם היום בתל אביב?</h1>
+    <p>ספרו עם מי אתם, כמה זמן יש ומה אוהבים. תקבלו מסלול הליכה מוכן.</p>
+    <form id="form">
+      <input id="question" maxlength="300" autocomplete="off" enterkeyhint="go" aria-label="מה בא לכם לעשות" placeholder="זוג, שלוש שעות, ים ואוכל טוב">
+      <button id="mic" type="button" aria-label="לדבר במקום לכתוב" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button id="go">בנו לי מסלול</button>
     </form>
+    <div id="ideas" role="group" aria-label="רעיונות">
+      <button type="button">עם ילדים, שלוש שעות, ים ואוכל</button>
+      <button type="button">ערב זוגי, שעתיים, אוכל ותרבות</button>
+      <button type="button">חצי יום ביפו</button>
+    </div>
   </div>
-
-  <noscript>כדי שהמדריך יעבוד צריך להפעיל JavaScript בדפדפן.</noscript>
-  <script src="script.js"></script>
+</header>
+<main>
+  <section id="route" aria-labelledby="route-title">
+    <div class="plan">
+      <h2 id="route-title" tabindex="-1"></h2>
+      <p id="note" role="status"></p>
+      <ol id="stops"></ol>
+      <div class="actions">
+        <a id="share" class="main" target="_blank" rel="noopener">לשלוח בוואטסאפ</a>
+        <a id="navigate" target="_blank" rel="noopener">לניווט ב-Google Maps</a>
+        <button id="undo" type="button" hidden>להחזיר את הקודם</button>
+      </div>
+    </div>
+    <figure>
+      <svg id="map" role="img" aria-label="מפה סכמטית של המסלול"></svg>
+      <figcaption>מפה סכמטית: המקומות במיקום אמיתי, הקווים ישרים. לניווט פתחו את Google Maps.</figcaption>
+    </figure>
+  </section>
+</main>
+<footer>
+  <p>הזמנים הם הערכה, והמחירים יכולים להשתנות. כדאי לבדוק מחירים ושעות פתיחה לפני שיוצאים.</p>
+  <p id="privacy">המסלולים נבנים בעזרת סוכן AI, והוא עלול לטעות. מה שתכתבו נשלח ל-Gemini של Google בשירות החינמי: Google יכולה להשתמש בטקסט כדי לשפר את המוצרים שלה, ובני אדם עשויים לקרוא אותו. אל תכתבו פרטים אישיים. דיבור מומר לטקסט דרך הדפדפן, ובחלק מהדפדפנים ההקלטה נשלחת לחברה שמפעילה אותו.</p>
+  <p>כתובת ה-IP שלכם מגיעה ל-Vercel, שמארחת את האתר, ל-Google, שממנה נטענים הגופנים, ול-Open-Meteo, שממנו מגיעה התחזית. כדי להגביל את מספר הבקשות נשמר מונה עם קוד שנוצר מהכתובת, בלי הכתובת עצמה, עד יומיים אחרי הבקשה האחרונה.</p>
+  <p>נתוני מזג האוויר: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. התחזית היא הערכה.</p>
+  <p>סוכן ה-AI מיועד לבני 18 ומעלה. האתר עצמאי, ואינו קשור למקומות המוצגים בו, ל-Google, ל-WhatsApp או ל-Open-Meteo.</p>
+</footer>
+<script type="module" src="script.js"></script>
 </body>
 </html>
